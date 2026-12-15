@@ -26,6 +26,13 @@ function initDb(dbFile) {
       date TEXT NOT NULL,
       FOREIGN KEY (categoryId) REFERENCES categories(id) ON DELETE RESTRICT
     );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL UNIQUE,
+      passwordHash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('user', 'admin'))
+    );
   `);
 
   return db;

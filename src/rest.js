@@ -2,21 +2,31 @@ const express = require('express');
 const path = require('node:path');
 const { initDb } = require('./db');
 const { ApiError, parsePositiveId, validateCategoryBody, validateProductFields } = require('./validators');
+const { setupAuth } = require('./auth');
 
 const COLS = 'id, title, categoryId, price, quantity, date';
 
-function createRestApp({ dbFile = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'app.db') } = {}) {
+function createRestApp({
+  dbFile = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'app.db'),
+  auth,
+} = {}) {
   const db = initDb(dbFile);
   const app = express();
   app.use(express.json());
+
+  const { authRouter, requireAuth, requireAdmin } = setupAuth(db, auth);
   const api = express.Router();
 
-  // Категорії
+  if (authRouter) {
+    api.use('/auth', authRouter);
+  }
+
+  // Категорії (GET — усім; POST, PATCH, DELETE — лише admin)
   api.get('/categories', (req, res) => {
     res.json(db.prepare('SELECT id, name FROM categories ORDER BY id ASC').all());
   });
 
-  api.post('/categories', (req, res) => {
+  api.post('/categories', requireAuth, requireAdmin, (req, res) => {
     const name = validateCategoryBody(req.body);
     if (db.prepare('SELECT id FROM categories WHERE name = ?').get(name)) throw new ApiError(409, 'Category exists');
     const info = db.prepare('INSERT INTO categories (name) VALUES (?)').run(name);
@@ -39,7 +49,7 @@ function createRestApp({ dbFile = process.env.DB_FILE || path.join(__dirname, '.
     res.json(db.prepare(`SELECT ${COLS} FROM products WHERE categoryId = ? ORDER BY id ASC`).all(id));
   });
 
-  api.patch('/categories/:id', (req, res) => {
+  api.patch('/categories/:id', requireAuth, requireAdmin, (req, res) => {
     const id = parsePositiveId(req.params.id);
     if (!id) throw new ApiError(400, 'Invalid id');
     if (!db.prepare('SELECT id FROM categories WHERE id = ?').get(id)) throw new ApiError(404, 'Category not found');
@@ -49,7 +59,7 @@ function createRestApp({ dbFile = process.env.DB_FILE || path.join(__dirname, '.
     res.json(db.prepare('SELECT id, name FROM categories WHERE id = ?').get(id));
   });
 
-  api.delete('/categories/:id', (req, res) => {
+  api.delete('/categories/:id', requireAuth, requireAdmin, (req, res) => {
     const id = parsePositiveId(req.params.id);
     if (!id) throw new ApiError(400, 'Invalid id');
     if (!db.prepare('SELECT id FROM categories WHERE id = ?').get(id)) throw new ApiError(404, 'Category not found');
@@ -58,7 +68,7 @@ function createRestApp({ dbFile = process.env.DB_FILE || path.join(__dirname, '.
     res.status(204).end();
   });
 
-  // Товари
+  // Товари (GET — усім; POST, PUT, PATCH, DELETE — будь-який автентифікований користувач)
   api.get('/products', (req, res) => {
     const { categoryId, minPrice, maxPrice, sort = 'id', limit = '50', offset = '0' } = req.query;
     const cond = [], params = [];
@@ -93,7 +103,7 @@ function createRestApp({ dbFile = process.env.DB_FILE || path.join(__dirname, '.
     res.setHeader('X-Total-Count', String(total)).json(rows);
   });
 
-  api.post('/products', (req, res) => {
+  api.post('/products', requireAuth, (req, res) => {
     const clean = validateProductFields(req.body);
     if (!db.prepare('SELECT id FROM categories WHERE id = ?').get(clean.categoryId)) {
       throw new ApiError(400, 'Validation failed', [{ field: 'categoryId', message: 'category does not exist' }]);
@@ -111,7 +121,7 @@ function createRestApp({ dbFile = process.env.DB_FILE || path.join(__dirname, '.
     res.json(row);
   });
 
-  api.put('/products/:id', (req, res) => {
+  api.put('/products/:id', requireAuth, (req, res) => {
     const id = parsePositiveId(req.params.id);
     if (!id) throw new ApiError(400, 'Invalid id');
     if (!db.prepare('SELECT id FROM products WHERE id = ?').get(id)) throw new ApiError(404, 'Product not found');
@@ -123,7 +133,7 @@ function createRestApp({ dbFile = process.env.DB_FILE || path.join(__dirname, '.
     res.json(db.prepare(`SELECT ${COLS} FROM products WHERE id = ?`).get(id));
   });
 
-  api.patch('/products/:id', (req, res) => {
+  api.patch('/products/:id', requireAuth, (req, res) => {
     const id = parsePositiveId(req.params.id);
     if (!id) throw new ApiError(400, 'Invalid id');
     const existing = db.prepare(`SELECT ${COLS} FROM products WHERE id = ?`).get(id);
@@ -137,7 +147,7 @@ function createRestApp({ dbFile = process.env.DB_FILE || path.join(__dirname, '.
     res.json(db.prepare(`SELECT ${COLS} FROM products WHERE id = ?`).get(id));
   });
 
-  api.delete('/products/:id', (req, res) => {
+  api.delete('/products/:id', requireAuth, (req, res) => {
     const id = parsePositiveId(req.params.id);
     if (!id) throw new ApiError(400, 'Invalid id');
     if (!db.prepare('SELECT id FROM products WHERE id = ?').get(id)) throw new ApiError(404, 'Product not found');
@@ -174,7 +184,14 @@ function createRestApp({ dbFile = process.env.DB_FILE || path.join(__dirname, '.
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
-  createRestApp().listen(port, () => console.log(`http://localhost:${port}/api`));
+  const auth = process.env.JWT_SECRET
+    ? {
+        secret: process.env.JWT_SECRET,
+        tokenTtl: Number(process.env.TOKEN_TTL) || 3600,
+        adminEmails: (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim()).filter(Boolean),
+      }
+    : undefined;
+  createRestApp({ auth }).listen(port, () => console.log(`http://localhost:${port}/api`));
 }
 
 module.exports = { createRestApp };
