@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <title>Інтернет-магазин електроніки</title>
+  <style>
+    body { font-family: sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    th { background: #f4f4f4; }
+  </style>
+</head>
+<body>
+  <h1>Каталог товарів інтернет-магазину електроніки</h1>
+  <p>Дані завантажуються з API (<code>/api/items</code>):</p>
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Назва</th><th>Категорія</th><th>Ціна (грн)</th><th>Кількість</th></tr>
+    </thead>
+    <tbody id="items-body">
+      <tr><td colspan="5">Завантаження...</td></tr>
+    </tbody>
+  </table>
+  <script>
+    fetch('/api/items')
+      .then((res) => res.json())
+      .then((items) => {
+        const tbody = document.getElementById('items-body');
+        tbody.innerHTML = items.map((item) => `
+          <tr>
+            <td>${item.id}</td>
+            <td>${item.title}</td>
+            <td>${item.category}</td>
+            <td>${item.price}</td>
+            <td>${item.quantity}</td>
+          </tr>
+        `).join('');
+      })
+      .catch(() => {
+        document.getElementById('items-body').innerHTML = '<tr><td colspan="5">Помилка завантаження</td></tr>';
+      });
+  </script>
+</body>
+</html>
